@@ -6,6 +6,8 @@ export function initSwiper() {
   const sliders = document.querySelectorAll('.swiper');
 
   const swiperInstances = {};
+  // Вложенные слайдеры (swiper-gallery-item) в порядке DOM = порядку слайдов swiper-gallery
+  const galleryItems = [];
 
   sliders.forEach((slider) => {
     // Проверка типа элемента
@@ -164,8 +166,8 @@ export function initSwiper() {
           //loop: true,
           slidesPerView: 1,
           spaceBetween: 16,
-          //observer: true,
-          //observeParents: true,
+          observer: true,
+          observeParents: true,
           slideToClickedSlide: true,
           watchSlidesProgress: true,
           breakpoints: {
@@ -234,6 +236,7 @@ export function initSwiper() {
           ...uniqueOptions,
           slidesPerView: 1,
           //loop: true,
+          nested: true, // вложенный слайдер: корректная обработка touch/click внутри swiper-gallery
           observer: true,
           observeParents: true,
           effect: 'fade',
@@ -265,6 +268,10 @@ export function initSwiper() {
       if (slider.classList.contains('swiper-gallery')) {
         swiperInstances.galleryMain = swiper;
       }
+
+      if (slider.classList.contains('swiper-gallery-item')) {
+        galleryItems.push(swiper);
+      }
     }
 
 
@@ -283,16 +290,37 @@ export function initSwiper() {
     });
   }
 
-  // синхронизация gallery
-  if (swiperInstances.galleryPreview && swiperInstances.galleryMain) {
-    swiperInstances.galleryPreview.on('click', function (swiper) {
+  // ===== Связка галереи: preview ↔ main + вложенные item =====
+  const { galleryPreview, galleryMain } = swiperInstances;
 
-      const index = swiper.clickedIndex;
+  if (galleryMain) {
+    // Пересчёт активного вложенного слайдера: item'ы инициализируются в скрытых
+    // fade-слайдах родителя, поэтому при показе альбома им нужен update().
+    const refreshActiveItem = (resetToStart = false) => {
+      const item = galleryItems[galleryMain.activeIndex];
+      if (!item) return;
+      item.update();
+      if (resetToStart) item.slideTo(0, 0);
+    };
 
-      if (index !== undefined) {
-        swiperInstances.galleryMain.slideTo(index);
-      }
+    // preview → main: клик по превью выбирает альбом
+    if (galleryPreview) {
+      galleryPreview.on('click', function () {
+        const index = this.clickedIndex;
+        if (index === undefined || index < 0) return;
+        this.slideTo(index);
+        galleryMain.slideTo(index);
+      });
+    }
 
+    // main → preview: синхронизируем превью и обновляем вложенный слайдер
+    galleryMain.on('slideChange', function () {
+      if (galleryPreview) galleryPreview.slideTo(this.activeIndex);
+      refreshActiveItem(true);
     });
+
+    // Первичная синхронизация и пересчёт при ресайзе
+    refreshActiveItem();
+    galleryMain.on('resize', () => refreshActiveItem());
   }
 }
